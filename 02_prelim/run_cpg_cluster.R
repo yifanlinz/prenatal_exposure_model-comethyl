@@ -78,9 +78,25 @@ read_table <- function(path) {
     utils::read.delim(path, check.names = FALSE)
 }
 
-# PDFs are the comethyl defaults; also write PNGs for easy viewing in the IDE.
-# One-page PDFs -> <stem>.png; multi-page -> <stem>-1.png, <stem>-2.png, ...
+# Comethyl writes a PDF. Convert it to PNG and remove the PDF.
+# One-page plots -> <stem>.png; multi-page -> <stem>-1.png, <stem>-2.png, ...
+png_for <- function(pdf_file) {
+    stem <- sub("\\.pdf$", "", pdf_file)
+    stem_base <- basename(stem)
+    stem_re <- gsub("([.|()\\^{}+$*?\\[\\]])", "\\\\\\1", stem_base)
+    dir <- dirname(pdf_file)
+    if (!nzchar(dir)) dir <- "."
+    list.files(
+        dir,
+        pattern = paste0("^", stem_re, "(-[0-9]+)?\\.png$"),
+        full.names = TRUE
+    )
+}
+plot_current <- function(pdf_file) {
+    length(png_for(pdf_file)) > 0L || file.exists(pdf_file)
+}
 ensure_png <- function(pdf_file, dpi = 150) {
+    if (grepl("Run_Summary\\.pdf$", pdf_file)) return(invisible(NULL))
     if (!file.exists(pdf_file)) {
         return(invisible(NULL))
     }
@@ -94,12 +110,9 @@ ensure_png <- function(pdf_file, dpi = 150) {
     stem_base <- basename(stem)
     stem_re <- gsub("([.|()\\^{}+$*?\\[\\]])", "\\\\\\1", stem_base)
     pdf_mtime <- file.info(pdf_file)$mtime
-    existing <- list.files(
-        dirname(pdf_file),
-        pattern = paste0("^", stem_re, "(-[0-9]+)?\\.png$"),
-        full.names = TRUE
-    )
+    existing <- png_for(pdf_file)
     if (length(existing) && all(file.info(existing)$mtime >= pdf_mtime)) {
+        unlink(pdf_file)
         return(invisible(existing))
     }
     if (length(existing)) {
@@ -122,6 +135,7 @@ ensure_png <- function(pdf_file, dpi = 150) {
     if (length(pages) == 1L) {
         file.rename(pages, paste0(stem, ".png"))
     }
+    if (length(png_for(pdf_file))) unlink(pdf_file)
     invisible(status)
 }
 
@@ -253,7 +267,7 @@ if (!file.exists("Filtered_BSseq.rds")) {
     } else {
         CpGtotals <- read_table("CpG_Totals.txt")
     }
-    if (!file.exists("CpG_Totals.pdf")) {
+    if (!plot_current("CpG_Totals.pdf")) {
         plotCpGtotals(CpGtotals, file = "CpG_Totals.pdf")
     }
     bs <- filterCpGs(bs, cov = 2, perSample = 0.75, file = "Filtered_BSseq.rds")
@@ -267,11 +281,17 @@ if (!file.exists("Filtered_BSseq.rds")) {
 BiocParallel::register(BiocParallel::SerialParam())
 WGCNA::disableWGCNAThreads()
 
-# Region filter: vignette defaults (covMin=10, methSD=0.05) left ~1.0M
-# regions here and soft-power tried to allocate ~299 GB. Stricter cutoffs
-# keep the feature count near WGCNA's default block size (~40k).
-region_covMin <- 20
-region_methSD <- 0.10
+# Region filter: vignette defaults (covMin=10, methSD=0.05) leave ~1.0M
+# regions here; stricter cutoffs (20 / 0.10) keep ~43k. Override via env:
+#   COMETHYL_REGION_COVMIN, COMETHYL_REGION_METHSD
+region_covMin <- as.numeric(Sys.getenv("COMETHYL_REGION_COVMIN", unset = "20"))
+region_methSD <- as.numeric(Sys.getenv("COMETHYL_REGION_METHSD", unset = "0.10"))
+if (is.na(region_covMin) || region_covMin < 0) {
+    stop("COMETHYL_REGION_COVMIN must be a non-negative number")
+}
+if (is.na(region_methSD) || region_methSD < 0) {
+    stop("COMETHYL_REGION_METHSD must be a non-negative number")
+}
 
 # ---- Call and filter regions (CpG clusters) ---------------------------------
 
@@ -343,7 +363,7 @@ if (!file.exists("Adjusted_Region_Methylation.rds")) {
     methAdj <- readRDS("Adjusted_Region_Methylation.rds")
 }
 
-if (!file.exists("Sample_Dendrogram.pdf")) {
+if (!plot_current("Sample_Dendrogram.pdf")) {
     methAdj_labeled <- methAdj
     rownames(methAdj_labeled) <- sample_label_from_filename(rownames(methAdj))
     getDendro(methAdj_labeled, distance = "euclidean") %>%
@@ -377,7 +397,7 @@ if (!file.exists("Soft_Power.rds")) {
     message("[resume] Loading Soft_Power.rds")
     sft <- readRDS("Soft_Power.rds")
 }
-if (!file.exists("Soft_Power_Plots.pdf")) {
+if (!plot_current("Soft_Power_Plots.pdf")) {
     plotSoftPower(sft, file = "Soft_Power_Plots.pdf")
 }
 message("[prelim] Soft-power auto-estimate: ", sft$powerEstimate)
@@ -454,7 +474,7 @@ if (n_modules_assigned < 2L) {
          "). Lower minModuleSize and re-run.")
 }
 
-if (!file.exists("Region_Dendrograms.pdf")) {
+if (!plot_current("Region_Dendrograms.pdf")) {
     # WGCNA::labels2colors only has ~435 named colors. Extra modules become
     # labels like "peachpuff.2", which are not valid R colors and crash
     # plotDendroAndColors/rect(). Strip the ".N" suffix for plotting only;
@@ -500,12 +520,12 @@ if (!file.exists("Module_ME_Dendrogram.rds")) {
     message("[resume] Loading Module_ME_Dendrogram.rds")
     moduleDendro <- readRDS("Module_ME_Dendrogram.rds")
 }
-if (!file.exists("Module_ME_Dendrogram.pdf")) {
+if (!plot_current("Module_ME_Dendrogram.pdf")) {
     plotDendro(moduleDendro, labelSize = 4, nBreaks = 5,
                file = "Module_ME_Dendrogram.pdf")
 }
 
-if (!file.exists("Module_Correlation_Heatmap.pdf")) {
+if (!plot_current("Module_Correlation_Heatmap.pdf")) {
     moduleCor <- getCor(MEs_nongrey, corType = "bicor")
     plotHeatmap(moduleCor, rowDendro = moduleDendro, colDendro = moduleDendro,
                 file = "Module_Correlation_Heatmap.pdf")
@@ -520,17 +540,17 @@ if (!file.exists("Sample_ME_Dendrogram.rds")) {
     message("[resume] Loading Sample_ME_Dendrogram.rds")
     sampleDendro <- readRDS("Sample_ME_Dendrogram.rds")
 }
-if (!file.exists("Sample_ME_Dendrogram.pdf")) {
+if (!plot_current("Sample_ME_Dendrogram.pdf")) {
     plotDendro(sampleDendro, labelSize = 3, nBreaks = 5,
                file = "Sample_ME_Dendrogram.pdf")
 }
 
-if (!file.exists("Sample_Correlation_Heatmap.pdf")) {
+if (!plot_current("Sample_Correlation_Heatmap.pdf")) {
     sampleCor <- getCor(MEs_labeled, transpose = TRUE, corType = "bicor")
     plotHeatmap(sampleCor, rowDendro = sampleDendro, colDendro = sampleDendro,
                 file = "Sample_Correlation_Heatmap.pdf")
 }
-if (!file.exists("Sample_ME_Heatmap.pdf")) {
+if (!plot_current("Sample_ME_Heatmap.pdf")) {
     plotHeatmap(MEs_labeled, rowDendro = sampleDendro, colDendro = moduleDendro,
                 legend.title = "Module\nEigennode",
                 legend.position = c(0.37, 0.89),
@@ -559,17 +579,17 @@ if (!file.exists("Trait_Dendrogram.rds")) {
     message("[resume] Loading Trait_Dendrogram.rds")
     traitDendro <- readRDS("Trait_Dendrogram.rds")
 }
-if (!file.exists("Trait_Dendrogram.pdf")) {
+if (!plot_current("Trait_Dendrogram.pdf")) {
     plotDendro(traitDendro, labelSize = 3.5, expandY = c(0.65, 0.08),
                file = "Trait_Dendrogram.pdf")
 }
 
-if (!file.exists("ME_Trait_Correlation_Heatmap.pdf")) {
+if (!plot_current("ME_Trait_Correlation_Heatmap.pdf")) {
     plotMEtraitCor(MEtraitCor_plot, moduleOrder = moduleDendro$order,
                    traitOrder = traitDendro$order,
                    file = "ME_Trait_Correlation_Heatmap.pdf")
 }
-if (!file.exists("Top_ME_Trait_Correlation_Heatmap.pdf")) {
+if (!plot_current("Top_ME_Trait_Correlation_Heatmap.pdf")) {
     plotMEtraitCor(MEtraitCor_plot, moduleOrder = moduleDendro$order,
                    traitOrder = traitDendro$order, topOnly = TRUE,
                    label.type = "p", label.size = 4, label.nudge_y = 0,
@@ -587,8 +607,8 @@ regions <- modules$regions
 module_names <- colnames(MEs)
 
 plot_saved <- function(path) {
-    if (file.exists(path)) {
-        message("[resume] Keeping ", path)
+    if (plot_current(path)) {
+        message("[resume] Keeping ", sub("\\.pdf$", ".png", path))
         TRUE
     } else {
         FALSE
@@ -646,20 +666,29 @@ tx_colors <- c(
 )
 trait_code <- setNames(seq_along(tx_levels) - 1L, tx_levels)
 
-# Per-module panels for every non-grey module:
-#   relative-meth heatmap + ME bars; sample dendrogram on relative meth (cor).
+# Per-module meth/ME panels + dendrograms:
+# Default OFF for all modules (341+ modules wastes disk). Prefer
+# finalize_run_layout.sh which plots ONLY trait-significant modules into
+# modules/Mxx_color/. Opt-in full dump: COMETHYL_PLOT_ALL_MODULES=1.
 treatment_named <- colData$Treatment
 names(treatment_named) <- rownames(colData)
-message("[prelim] Plotting per-module meth/ME panels + sample dendrograms")
-plot_all_module_panels(
-    regions = regions,
-    meth = meth,
-    MEs = MEs,
-    treatment = treatment_named,
-    tx_levels = tx_levels,
-    tx_colors = tx_colors
-)
+plot_all_modules <- identical(Sys.getenv("COMETHYL_PLOT_ALL_MODULES", "0"), "1")
+if (plot_all_modules) {
+    message("[prelim] Plotting per-module meth/ME panels + dendrograms (ALL modules)")
+    plot_all_module_panels(
+        regions = regions,
+        meth = meth,
+        MEs = MEs,
+        treatment = treatment_named,
+        tx_levels = tx_levels,
+        tx_colors = tx_colors
+    )
+} else {
+    message("[prelim] Skipping all-module panels (set COMETHYL_PLOT_ALL_MODULES=1 ",
+            "to enable; use finalize_run_layout.sh for sig-module figures)")
+}
 
+# Lightweight follow-up for the top ordinal Treatment module only (optional cue).
 if (!is.null(tx_module)) {
     message("[prelim] Top Treatment module (ordinal): ", tx_module)
     dx_file <- paste0(tx_module, "_ME_Treatment_Dotplot.pdf")
@@ -676,7 +705,6 @@ if (!is.null(tx_module)) {
     message("[prelim] No Treatment association module selected; skipping dotplot")
 }
 
-# Optional Sex scatter for the same module, when Sex varies.
 if (!is.null(tx_module) && "Sex_M" %in% colnames(colData)) {
     scatter_file <- paste0(tx_module, "_ME_Sex_M_Scatterplot.pdf")
     if (!plot_saved(scatter_file)) {
@@ -792,6 +820,7 @@ writeLines(c(
     paste("traits:", paste(colnames(colData), collapse = ", ")),
     paste("genome:", genome),
     paste("filtered_regions:", nrow(regions)),
+    paste0("region_filter: covMin=", region_covMin, ", methSD=", region_methSD),
     paste("soft_power_auto:", sft$powerEstimate),
     paste("soft_power_used:", soft_power_use),
     paste0("module_params: deepSplit=", module_deepSplit,
@@ -815,7 +844,8 @@ writeLines(c(
     paste("updated:", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")),
     "",
     "Shared upstream:",
-    "  region filter: covMin=20, methSD=0.10",
+    paste0("  region filter: covMin=", region_covMin,
+           ", methSD=", region_methSD),
     paste0("  soft_power_auto=", sft$powerEstimate,
            ", soft_power_used=", soft_power_use),
     "",

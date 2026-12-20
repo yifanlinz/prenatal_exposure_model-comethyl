@@ -160,20 +160,39 @@ if (file.exists(mpo_txt) && file.info(mpo_txt)$size > 1000) {
 }
 
 ensure_png <- function(pdf_file, dpi = 150) {
+    if (grepl("Run_Summary\\.pdf$", pdf_file)) return(invisible(NULL))
+    if (!grepl("\\.pdf$", pdf_file, ignore.case = TRUE)) return(invisible(NULL))
     if (!file.exists(pdf_file)) return(invisible(NULL))
     pdftoppm <- Sys.which("pdftoppm")
     if (!nzchar(pdftoppm)) return(invisible(NULL))
     stem <- sub("\\.pdf$", "", pdf_file)
     stem_base <- basename(stem)
+    stem_re <- gsub("([.|()\\^{}+$*?\\[\\]])", "\\\\\\1", stem_base)
+    dir <- dirname(pdf_file)
+    if (!nzchar(dir)) dir <- "."
+    pngs <- list.files(dir, pattern = paste0("^", stem_re, "(-[0-9]+)?\\.png$"),
+                       full.names = TRUE)
+    if (length(pngs) && all(file.info(pngs)$mtime >= file.info(pdf_file)$mtime)) {
+        unlink(pdf_file)
+        return(invisible(pngs))
+    }
     status <- system2(pdftoppm, c("-png", "-r", as.character(dpi), pdf_file, stem))
-    re <- paste0("^", gsub("([.|()\\^{}+$*?\\[\\]])", "\\\\\\1", stem_base),
-                 "-[0-9]+\\.png$")
-    pages <- list.files(dirname(pdf_file), pattern = re, full.names = TRUE)
+    pages <- list.files(dir, pattern = paste0("^", stem_re, "-[0-9]+\\.png$"),
+                        full.names = TRUE)
     if (length(pages) == 1L) file.rename(pages, paste0(stem, ".png"))
+    if (length(list.files(dir, pattern = paste0("^", stem_re, "(-[0-9]+)?\\.png$")))) {
+        unlink(pdf_file)
+    }
     invisible(status)
 }
 
 plot_enrich_local <- function(enrichment, file, nTerms = 15) {
+    png_file <- sub("\\.pdf$", ".png", file, ignore.case = TRUE)
+    if (file.exists(png_file)) {
+        if (file.exists(file)) unlink(file)
+        message("[enrich] Keeping ", basename(png_file))
+        return(invisible(png_file))
+    }
     if (is.null(enrichment) || !nrow(enrichment)) {
         message("[enrich] No significant terms to plot for ", file)
         return(invisible(NULL))
@@ -346,9 +365,12 @@ for (mod in interest) {
                 " FDR terms); ", nominal_file, " (", nrow(nominal),
                 " nominal terms)")
     }
-    plot_enrich_local(enrich, plot_file)
-    # Also plot nominal top hits when FDR table is empty
-    if ((!nrow(enrich) || is.null(enrich)) && file.exists(nominal_file)) {
+    # FDR plot when any FDR-significant terms exist
+    if (!is.null(enrich) && nrow(enrich)) {
+        plot_enrich_local(enrich, plot_file)
+    }
+    # Always plot nominal hits (p<=0.01) when present — independent of FDR
+    if (file.exists(nominal_file)) {
         nom <- utils::read.delim(nominal_file, check.names = FALSE)
         if (nrow(nom)) {
             plot_enrich_local(

@@ -90,17 +90,30 @@ colData <- data.frame(
 colData <- colData[rownames(MEs), , drop = FALSE]
 
 ensure_png <- function(pdf_file, dpi = 150) {
+    if (grepl("Run_Summary\\.pdf$", pdf_file)) return(invisible(NULL))
+    if (!grepl("\\.pdf$", pdf_file, ignore.case = TRUE) || !file.exists(pdf_file)) {
+        return(invisible(NULL))
+    }
     pdftoppm <- Sys.which("pdftoppm")
-    if (!nzchar(pdftoppm) || !file.exists(pdf_file)) return(invisible(NULL))
+    if (!nzchar(pdftoppm)) return(invisible(NULL))
     stem <- sub("\\.pdf$", "", pdf_file)
     stem_base <- basename(stem)
+    stem_re <- gsub("([.|()\\^{}+$*?\\[\\]])", "\\\\\\1", stem_base)
+    dir <- dirname(pdf_file)
+    if (!nzchar(dir)) dir <- "."
+    pngs <- list.files(dir, pattern = paste0("^", stem_re, "(-[0-9]+)?\\.png$"),
+                       full.names = TRUE)
+    if (length(pngs) && all(file.info(pngs)$mtime >= file.info(pdf_file)$mtime)) {
+        unlink(pdf_file)
+        return(invisible(pngs))
+    }
     status <- system2(pdftoppm, c("-png", "-r", as.character(dpi), pdf_file, stem))
-    pages <- list.files(dirname(pdf_file),
-                        pattern = paste0("^", gsub("([.|()\\^{}+$*?\\[\\]])",
-                                                   "\\\\\\1", stem_base),
-                                        "-[0-9]+\\.png$"),
+    pages <- list.files(dir, pattern = paste0("^", stem_re, "-[0-9]+\\.png$"),
                         full.names = TRUE)
     if (length(pages) == 1L) file.rename(pages, paste0(stem, ".png"))
+    if (length(list.files(dir, pattern = paste0("^", stem_re, "(-[0-9]+)?\\.png$")))) {
+        unlink(pdf_file)
+    }
     invisible(status)
 }
 
@@ -140,9 +153,13 @@ plot_ordered_heatmap <- function(mat, file, legend_title, mid_zero = TRUE) {
             legend.position = "right",
             plot.title = element_text(size = 11)
         )
-    ggsave(file, p, width = 10, height = 8.5)
-    ensure_png(file)
-    message("[A-extras] Wrote ", basename(file))
+    out <- if (grepl("\\.pdf$", file, ignore.case = TRUE)) {
+        sub("\\.pdf$", ".png", file, ignore.case = TRUE)
+    } else {
+        file
+    }
+    ggsave(out, p, width = 10, height = 8.5, dpi = 150)
+    message("[A-extras] Wrote ", basename(out))
 }
 
 # Sample × ME heatmap (treatment order on rows; module dendro order on cols)

@@ -498,31 +498,55 @@ def build_pdf(run: Path) -> Path:
     y = min(y_left, y_right)
     if y < 2.2 * inch:
         y = new_page(c, "4. Trait-relevant associations (continued)")
-    y = place_image(
-        c,
-        run / f"{tx_mod}_Module_Methylation_Treatment_Heatmap.png",
-        MARGIN,
-        y,
-        PAGE_W - 2 * MARGIN,
-        2.6 * inch,
-        f"{tx_mod} module relative methylation (%) by sample (row-mean centered)",
-    )
-    # second module heatmap if present (e.g. blue)
-    for alt in ("blue", "turquoise", "brown", "yellow"):
+
+    def meth_panel(mod: str) -> tuple[Path, str] | None:
+        # Prefer treatment-ordered heatmap; fall back to Meth/ME panel.
+        for name, cap in (
+            (
+                f"{mod}_Module_Methylation_Treatment_Heatmap.png",
+                f"{mod} module relative methylation (%) by sample (row-mean centered)",
+            ),
+            (
+                f"{mod}_Module_Meth_ME_Panel.png",
+                f"{mod} relative-meth heatmap + ME bars (Treatment-ordered)",
+            ),
+        ):
+            p = run / name
+            if p.exists():
+                return p, cap
+        return None
+
+    tx_panel = meth_panel(tx_mod)
+    if tx_panel:
+        y = place_image(
+            c, tx_panel[0], MARGIN, y, PAGE_W - 2 * MARGIN, 2.6 * inch, tx_panel[1]
+        )
+    else:
+        y = place_image(
+            c,
+            run / f"{tx_mod}_Module_Methylation_Treatment_Heatmap.png",
+            MARGIN,
+            y,
+            PAGE_W - 2 * MARGIN,
+            2.6 * inch,
+            f"{tx_mod} module relative methylation (%) by sample (row-mean centered)",
+        )
+    # second module panel if present (e.g. blue / green)
+    for alt in ("blue", "turquoise", "brown", "yellow", "green", "white"):
         if alt == tx_mod:
             continue
-        alt_heat = run / f"{alt}_Module_Methylation_Treatment_Heatmap.png"
-        if alt_heat.exists():
+        alt_panel = meth_panel(alt)
+        if alt_panel:
             if y < 2.3 * inch:
                 y = new_page(c, "4. Trait-relevant associations (continued)")
             y = place_image(
                 c,
-                alt_heat,
+                alt_panel[0],
                 MARGIN,
                 y,
                 PAGE_W - 2 * MARGIN,
                 2.5 * inch,
-                f"{alt} module relative methylation (%) by sample",
+                alt_panel[1],
             )
             break
 
@@ -561,15 +585,17 @@ def build_pdf(run: Path) -> Path:
             c, ["No enrichment outputs found in this folder."], MARGIN, y, PAGE_W - 2 * MARGIN
         )
 
-    # top terms from first enrich module with nominal file
+    # Top nominal terms for every enriched module (incl. white / FDR-only cases)
     for mod in enrich_mods:
         npath = run / f"{mod}_Module_Enrichment_nominal.txt"
         if not npath.exists():
             continue
         with npath.open() as fh:
-            top_terms = list(csv.DictReader(fh, delimiter="\t"))[:4]
+            top_terms = list(csv.DictReader(fh, delimiter="\t"))[:3]
         if not top_terms:
             continue
+        if y < 1.4 * inch:
+            y = new_page(c, "5. Enrichment (continued)")
         c.setFont("Helvetica-Bold", 9)
         c.setFillColor(black)
         c.drawString(MARGIN, y, f"Top nominal {mod} terms:")
@@ -583,11 +609,15 @@ def build_pdf(run: Path) -> Path:
             y = draw_wrapped(
                 c, "• " + line, MARGIN, y, PAGE_W - 2 * MARGIN, size=8, leading=11
             )
-        break
 
     y -= 4
     for mod in enrich_mods:
+        # Prefer nominal plot; fall back to FDR plot if that was the only one made
         plot = run / f"{mod}_Module_Enrichment_nominal_Plot.png"
+        caption = f"{mod} nominal enrichment plot"
+        if not plot.exists():
+            plot = run / f"{mod}_Module_Enrichment_Plot.png"
+            caption = f"{mod} enrichment plot (FDR)"
         if not plot.exists():
             continue
         if y < 2.5 * inch:
@@ -599,7 +629,7 @@ def build_pdf(run: Path) -> Path:
             y,
             PAGE_W - 2 * MARGIN,
             2.7 * inch,
-            f"{mod} nominal enrichment plot",
+            caption,
         )
 
     c.setFont("Helvetica", 7)

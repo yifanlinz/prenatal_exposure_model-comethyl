@@ -37,7 +37,7 @@ relative_meth_matrix <- function(module, regions, meth) {
 
 plot_module_meth_ME_panel <- function(module, regions, meth, MEs, treatment,
                                       tx_levels, tx_colors,
-                                      file = paste0(module, "_Module_Meth_ME_Panel.pdf"),
+                                      file = paste0(module, "_Module_Meth_ME_Panel.png"),
                                       width = 10, height = 5.5,
                                       heatmapColors = WGCNA::blueWhiteRed(100, gamma = 0.3),
                                       verbose = TRUE) {
@@ -153,7 +153,7 @@ plot_module_meth_ME_panel <- function(module, regions, meth, MEs, treatment,
 
 plot_module_sample_dendro <- function(module, regions, meth, treatment,
                                       tx_levels, tx_colors,
-                                      file = paste0(module, "_Sample_Dendrogram_by_Meth.pdf"),
+                                      file = paste0(module, "_Sample_Dendrogram_by_Meth.png"),
                                       width = 8, height = 4.5,
                                       verbose = TRUE) {
     if (verbose) {
@@ -179,7 +179,7 @@ plot_module_sample_dendro <- function(module, regions, meth, treatment,
     leaf_cols <- unname(tx_colors[tr_lab])
     leaf_cols[is.na(leaf_cols)] <- "grey40"
 
-    grDevices::pdf(file, width = width, height = height)
+    grDevices::png(file, width = width, height = height, units = "in", res = 150)
     on.exit(grDevices::dev.off(), add = TRUE)
     op <- graphics::par(mar = c(6, 4, 3, 1))
     on.exit(graphics::par(op), add = TRUE)
@@ -224,8 +224,8 @@ plot_all_module_panels <- function(regions, meth, MEs, treatment, tx_levels,
     }
 
     for (mod in modules) {
-        panel <- paste0(mod, "_Module_Meth_ME_Panel.pdf")
-        dendro <- paste0(mod, "_Sample_Dendrogram_by_Meth.pdf")
+        panel <- paste0(mod, "_Module_Meth_ME_Panel.png")
+        dendro <- paste0(mod, "_Sample_Dendrogram_by_Meth.png")
         if (overwrite || !file.exists(panel)) {
             tryCatch(
                 plot_module_meth_ME_panel(

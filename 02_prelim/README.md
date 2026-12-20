@@ -28,8 +28,9 @@ sbatch 02_prelim/run_prelim.sh       # analysis job
 Outputs default to `$COMETHYL_SCRATCH/02_prelim/results`
 (`COMETHYL_SCRATCH` defaults to `prenatal_exposure_model-comethyl/work`).
 
-Figures are written as PDF (comethyl default) and also converted to PNG at
-the end of the run via `pdftoppm` for easier viewing in the IDE.
+Figures are kept as PNG. Comethyl still opens a PDF, which the scripts convert
+with `pdftoppm` and then delete. `Run_Summary.pdf` is the multi-page report and
+is kept.
 
 ## Do traits enter the network?
 
@@ -127,3 +128,9 @@ They are different:
 8. Treatment follow-up plots  
 9. Annotation / enrichment — opt-in (`COMETHYL_RUN_ENRICHMENT=1`); scenario A helper: `run_enrichment_scenarioA.sh`  
 10. Write `colData_used.csv`, `trait_labels.csv`, `RUN_NOTES.txt`, `sessionInfo.txt`
+
+## Where the results are
+
+`02_prelim/results` is a symlink to Hive group storage and is not tracked in git:
+`/quobyte/hgjigrp/Yifan/prenatal_exposure_model-comethyl_results/02_prelim/`
+(readable by members of `hgjigrp`).

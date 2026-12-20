@@ -1,3 +1,8 @@
 # Intermediate analysis outputs (R lib, caches, results, logs)
 /work/
 work/
+
+# Results live on Hive group storage (symlinked), not in git
+*/results
+__pycache__/
+*.pyc

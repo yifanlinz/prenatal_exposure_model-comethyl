@@ -101,9 +101,8 @@ plot_region_stats_integer_n <- function(regions,
         )
 
     stem <- sub("\\.pdf$", "", file, ignore.case = TRUE)
-    ggsave(paste0(stem, ".pdf"), panel, width = 11, height = 8.5)
     ggsave(paste0(stem, ".png"), panel, width = 11, height = 8.5, dpi = 150)
-    message("[integer-n] Wrote ", basename(stem), ".{pdf,png}")
+    message("[integer-n] Wrote ", basename(stem), ".png")
     invisible(panel)
 }
 
@@ -175,9 +174,8 @@ plot_sd_stats_integer_n <- function(regions,
         ) & theme(legend.position = "right")
 
     stem <- sub("\\.pdf$", "", file, ignore.case = TRUE)
-    ggsave(paste0(stem, ".pdf"), panel, width = 10, height = 8.5)
     ggsave(paste0(stem, ".png"), panel, width = 10, height = 8.5, dpi = 150)
-    message("[integer-n] Wrote ", basename(stem), ".{pdf,png}")
+    message("[integer-n] Wrote ", basename(stem), ".png")
     invisible(panel)
 }
 
